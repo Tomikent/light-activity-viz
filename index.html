@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light Activity Visualization</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#ffffff; --line:#e3e6ea; --text:#1f2933; --muted:#6b7280;
+    --accent:#2563eb; --accent-weak:#e8efff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font-family:system-ui,-apple-system,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;
+       background:var(--bg);color:var(--text);font-size:13px}
+  header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);
+         border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0;font-weight:700}
+  header .sub{color:var(--muted);font-size:12px}
+  header .actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+  button{font:inherit;padding:6px 11px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer}
+  button:hover:not(:disabled){border-color:#c7ccd3;background:#fafbfc}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover:not(:disabled){background:#1d4fd8}
+  button:disabled{opacity:.45;cursor:default}
+  .layout{display:grid;grid-template-columns:370px 1fr;gap:0;height:calc(100% - 53px)}
+  aside{overflow-y:auto;border-right:1px solid var(--line);background:var(--panel);padding:8px 10px 40px}
+  main{overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+  details{border-bottom:1px solid var(--line);padding:4px 2px}
+  details:last-of-type{border-bottom:none}
+  summary{cursor:pointer;font-weight:700;padding:7px 0;list-style:none;display:flex;align-items:center;gap:6px;user-select:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"▸";color:var(--muted);transition:transform .15s;display:inline-block}
+  details[open] > summary::before{transform:rotate(90deg)}
+  .body{padding:2px 0 10px}
+  .row{display:flex;align-items:center;gap:8px;margin:5px 0;flex-wrap:wrap}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 8px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 6px}
+  label.f{display:flex;flex-direction:column;gap:2px;color:var(--muted);font-size:11.5px}
+  label.f > input, label.f > select{color:var(--text)}
+  label.c{display:flex;align-items:center;gap:5px;cursor:pointer}
+  input[type=number],input[type=text],select{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:5px;width:100%;background:#fff;min-width:0}
+  input[type=color]{width:34px;height:26px;padding:1px;border:1px solid var(--line);border-radius:5px;background:#fff;cursor:pointer}
+  input:focus,select:focus{outline:2px solid var(--accent-weak);border-color:var(--accent)}
+  .hint{color:var(--muted);font-size:11.5px;line-height:1.5;margin:4px 0}
+  .sep{font-size:11.5px;font-weight:700;color:var(--muted);margin:10px 0 2px;text-transform:none}
+  .toggles{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
+  #drop{border:1.5px dashed #c3c9d2;border-radius:8px;padding:14px;text-align:center;color:var(--muted);cursor:pointer;background:#fafbfc}
+  #drop.over{border-color:var(--accent);background:var(--accent-weak);color:var(--accent)}
+  .series{display:grid;grid-template-columns:auto auto 1fr auto auto auto;gap:5px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line)}
+  .series:last-child{border-bottom:none}
+  .series .fname{grid-column:3 / 7;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:-3px}
+  .iconbtn{padding:2px 6px;font-size:12px;line-height:1.2}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  #chartWrap{display:flex;justify-content:center;align-items:flex-start;overflow:auto}
+  #chart{max-width:100%;height:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  #chart [data-drag]{cursor:move}
+  #chart [data-drag=s1],#chart [data-drag=s2]{cursor:ew-resize}
+  #chart.dragging, #chart.dragging *{cursor:grabbing !important}
+  .status{color:var(--muted);font-size:12px;min-height:16px}
+  .empty{color:var(--muted);text-align:center;padding:70px 20px}
+  .stats{font-size:12px;color:var(--muted);line-height:1.6}
+  .stats table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .stats td,.stats th{padding:2px 10px 2px 0;text-align:left}
+  .stats th{color:var(--text);font-weight:600}
+  @media (max-width: 860px){
+    .layout{grid-template-columns:1fr;height:auto}
+    aside{border-right:none;border-bottom:1px solid var(--line)}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>活性測定結果CSVの簡易可視化</h1>
+  <span class="sub">設定は即時反映／タイトル・軸ラベル・凡例・照射線はグラフ上でドラッグ可</span>
+  <div class="actions">
+    <button id="btnSvg" class="primary" disabled>SVG 出力</button>
+    <button id="btnPng" disabled>PNG 出力</button>
+    <button id="btnCsv" disabled>CSV 出力（補正後）</button>
+    <button id="btnSaveCfg" title="現在の設定をJSONファイルに保存">設定を保存</button>
+    <button id="btnLoadCfg" title="保存した設定JSONを読み込み">設定を読込</button>
+    <button id="btnReset" title="設定を初期値に戻す（データは保持）">設定リセット</button>
+  </div>
+</header>
+
+<div class="layout">
+<aside>
+
+  <details open>
+    <summary>データ</summary>
+    <div class="body">
+      <div id="drop">ここに CSV をドラッグ＆ドロップ（複数可）<br>またはクリックして選択</div>
+      <input id="file" type="file" accept=".csv,text/csv" multiple hidden>
+      <p class="hint">測定器出力の CSV をそのまま読み込めます（Shift-JIS / UTF-8 自動判定）。</p>
+      <div id="seriesList"></div>
+    </div>
+  </details>
+
+  <details open>
+    <summary>照射時間・補正</summary>
+    <div class="body">
+      <div class="grid2">
+        <label class="f">光照射開始 s1 (s)<input type="number" data-k="s1" step="1"></label>
+        <label class="f">光照射終了 s2 (s)<input type="number" data-k="s2" step="1"></label>
+      </div>
+      <div class="row">
+        <label class="f" style="flex:1">補正方法
+          <select data-k="method">
+            <option value="simple">簡易（ΔpH(s1)/s1 を傾きとして全体を補正）</option>
+            <option value="lsq">最小二乗（t∈[0, s1] の回帰傾きで全体を補正）</option>
+            <option value="none">補正なし（ΔpH のみ）</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label class="f" style="flex:1">縦軸に表示する値
+          <select data-k="yMode">
+            <option value="corr">補正後 ΔpH</option>
+            <option value="dph">補正前 ΔpH（pH − pH(t=0)）</option>
+            <option value="raw">測定値（pH そのまま）</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">グラフ上の照射開始・終了の線（または点線）を左右にドラッグしても s1 / s2 を変更できます。</p>
+    </div>
+  </details>
+
+  <details open>
+    <summary>表示 / 非表示</summary>
+    <div class="body">
+      <div class="toggles">
+        <label class="c"><input type="checkbox" data-k="showTitle">グラフタイトル</label>
+        <label class="c"><input type="checkbox" data-k="showLegend">凡例</label>
+        <label class="c"><input type="checkbox" data-k="showXTitle">横軸タイトル</label>
+        <label class="c"><input type="checkbox" data-k="showYTitle">縦軸タイトル</label>
+        <label class="c"><input type="checkbox" data-k="showXAxis">横軸の線</label>
+        <label class="c"><input type="checkbox" data-k="showYAxis">縦軸の線</label>
+        <label class="c"><input type="checkbox" data-k="showXTicks">横軸の目盛</label>
+        <label class="c"><input type="checkbox" data-k="showYTicks">縦軸の目盛</label>
+        <label class="c"><input type="checkbox" data-k="showXTickLabels">横軸の数値</label>
+        <label class="c"><input type="checkbox" data-k="showYTickLabels">縦軸の数値</label>
+        <label class="c"><input type="checkbox" data-k="showGridX">縦グリッド線</label>
+        <label class="c"><input type="checkbox" data-k="showGridY">横グリッド線</label>
+        <label class="c"><input type="checkbox" data-k="showFrame">枠（四辺）</label>
+        <label class="c"><input type="checkbox" data-k="showZero">ΔpH = 0 の線</label>
+        <label class="c"><input type="checkbox" data-k="showShade">照射区間の背景色</label>
+        <label class="c"><input type="checkbox" data-k="showLightLines">照射開始・終了の点線</label>
+        <label class="c"><input type="checkbox" data-k="showLine">折れ線</label>
+        <label class="c"><input type="checkbox" data-k="showMarkers">マーカー（点）</label>
+        <label class="c"><input type="checkbox" data-k="showLightBar">照射バー（上部）</label>
+      </div>
+    </div>
+  </details>
+
+  <details open>
+    <summary>軸の位置・範囲・目盛</summary>
+    <div class="body">
+      <div class="sep">軸の位置</div>
+      <div class="grid2">
+        <label class="f">横軸の位置
+          <select data-k="xAxisPos">
+            <option value="bottom">下端</option>
+            <option value="zero">y = 0 の位置</option>
+            <option value="top">上端</option>
+          </select>
+        </label>
+        <label class="f">縦軸の位置
+          <select data-k="yAxisPos">
+            <option value="left">左端</option>
+            <option value="zero">x = 0 の位置</option>
+            <option value="right">右端</option>
+          </select>
+        </label>
+        <label class="f">横軸の数値の位置
+          <select data-k="xLabelSide">
+            <option value="auto">軸に合わせる</option>
+            <option value="bottom">常に下端</option>
+          </select>
+        </label>
+        <label class="f">縦軸の数値の位置
+          <select data-k="yLabelSide">
+            <option value="auto">軸に合わせる</option>
+            <option value="left">常に左端</option>
+          </select>
+        </label>
+      </div>
+      <div class="sep">範囲（空欄 = 自動）</div>
+      <div class="grid2">
+        <label class="f">横軸 最小<input type="number" data-k="xMin" placeholder="0"></label>
+        <label class="f">横軸 最大<input type="number" data-k="xMax" placeholder="auto"></label>
+        <label class="f">縦軸 最小<input type="number" data-k="yMin" step="0.001" placeholder="auto"></label>
+        <label class="f">縦軸 最大<input type="number" data-k="yMax" step="0.001" placeholder="auto"></label>
+      </div>
+      <div class="sep">目盛</div>
+      <div class="grid2">
+        <label class="f">横軸 目盛間隔 (s)<input type="number" data-k="xTick" min="0" placeholder="auto"></label>
+        <label class="f">縦軸 目盛間隔<input type="number" data-k="yTick" min="0" step="0.001" placeholder="auto"></label>
+        <label class="f">縦軸 小数点以下の桁<input type="number" data-k="yDecimals" min="0" max="6" placeholder="auto"></label>
+        <label class="f">目盛の向き
+          <select data-k="tickDir">
+            <option value="out">外向き</option>
+            <option value="in">内向き</option>
+            <option value="cross">両側</option>
+          </select>
+        </label>
+        <label class="f">目盛の長さ (px)<input type="number" data-k="tickLen" min="0"></label>
+        <label class="f">軸線の太さ (px)<input type="number" data-k="axisWidth" min="0" step="0.5"></label>
+      </div>
+      <div class="row">
+        <label class="c"><input type="checkbox" data-k="xMinor">横軸に補助目盛</label>
+        <label class="c"><input type="checkbox" data-k="yMinor">縦軸に補助目盛</label>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary>ラベルと位置の微調整</summary>
+    <div class="body">
+      <label class="f">グラフタイトル<input type="text" data-k="title"></label>
+      <div class="grid2" style="margin-top:6px">
+        <label class="f">横軸ラベル<input type="text" data-k="xLabel"></label>
+        <label class="f">縦軸ラベル<input type="text" data-k="yLabel"></label>
+      </div>
+      <p class="hint">位置はグラフ上でドラッグするのが簡単です。下の数値（px）で細かく追い込めます。</p>
+      <div class="grid4">
+        <span class="hint" style="align-self:end">タイトル</span>
+        <label class="f">X<input type="number" data-k="titleDx"></label>
+        <label class="f">Y<input type="number" data-k="titleDy"></label>
+        <span></span>
+        <span class="hint" style="align-self:end">横軸ラベル</span>
+        <label class="f">X<input type="number" data-k="xLabelDx"></label>
+        <label class="f">Y<input type="number" data-k="xLabelDy"></label>
+        <span></span>
+        <span class="hint" style="align-self:end">縦軸ラベル</span>
+        <label class="f">X<input type="number" data-k="yLabelDx"></label>
+        <label class="f">Y<input type="number" data-k="yLabelDy"></label>
+        <span></span>
+        <span class="hint" style="align-self:end">凡例</span>
+        <label class="f">X<input type="number" data-k="legendDx"></label>
+        <label class="f">Y<input type="number" data-k="legendDy"></label>
+        <span></span>
+      </div>
+      <div class="grid2" style="margin-top:6px">
+        <label class="f">凡例の基準位置
+          <select data-k="legendPos">
+            <option value="tr">右上（内側）</option>
+            <option value="tl">左上（内側）</option>
+            <option value="br">右下（内側）</option>
+            <option value="bl">左下（内側）</option>
+            <option value="outside">グラフの右外側</option>
+          </select>
+        </label>
+        <label class="f">凡例の枠
+          <select data-k="legendBox">
+            <option value="none">なし</option>
+            <option value="box">枠あり（白背景）</option>
+          </select>
+        </label>
+        <label class="f">数値と軸の間隔 (px)<input type="number" data-k="tickLabelPad"></label>
+      </div>
+      <div class="row"><button id="btnResetPos" class="iconbtn" style="padding:4px 9px">位置の微調整をすべて 0 に戻す</button></div>
+    </div>
+  </details>
+
+  <details>
+    <summary>線・色・フォント</summary>
+    <div class="body">
+      <div class="grid3">
+        <label class="f">線の太さ<input type="number" data-k="lineWidth" min="0" step="0.5"></label>
+        <label class="f">マーカー径<input type="number" data-k="markerSize" min="0" step="0.5"></label>
+        <label class="f">点線の太さ<input type="number" data-k="lightLineWidth" min="0" step="0.5"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="c">点線<input type="color" data-k="lightLineColor"></label>
+        <label class="c">背景(非照射)<input type="color" data-k="bgOff"></label>
+        <label class="c">背景(照射)<input type="color" data-k="bgOn"></label>
+      </div>
+      <div class="row">
+        <label class="c">軸・文字<input type="color" data-k="axisColor"></label>
+        <label class="c">グリッド<input type="color" data-k="gridColor"></label>
+        <label class="c">照射バー<input type="color" data-k="lightBarColor"></label>
+      </div>
+      <div class="sep">フォント</div>
+      <label class="f">フォント（全体）
+        <select data-k="font">
+          <option value="system">System UI</option>
+          <option value="Arial">Arial</option>
+          <option value="Helvetica">Helvetica</option>
+          <option value="Times New Roman">Times New Roman</option>
+          <option value="Courier New">Courier New</option>
+          <option value="Noto Sans JP">Noto Sans JP</option>
+        </select>
+      </label>
+      <div class="grid4" style="margin-top:6px">
+        <label class="f">目盛<input type="number" data-k="fsTick" min="1"></label>
+        <label class="f">軸タイトル<input type="number" data-k="fsAxis" min="1"></label>
+        <label class="f">タイトル<input type="number" data-k="fsTitle" min="1"></label>
+        <label class="f">凡例<input type="number" data-k="fsLegend" min="1"></label>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary>図のサイズ・余白</summary>
+    <div class="body">
+      <div class="grid2">
+        <label class="f">幅 (px)<input type="number" data-k="width" min="100"></label>
+        <label class="f">高さ (px)<input type="number" data-k="height" min="100"></label>
+      </div>
+      <div class="row"><label class="c"><input type="checkbox" data-k="lockAspect">アスペクト比を固定</label></div>
+      <div class="grid4">
+        <label class="f">上<input type="number" data-k="mTop"></label>
+        <label class="f">右<input type="number" data-k="mRight"></label>
+        <label class="f">下<input type="number" data-k="mBottom"></label>
+        <label class="f">左<input type="number" data-k="mLeft"></label>
+      </div>
+      <div class="grid2" style="margin-top:6px">
+        <label class="f">PNG 出力倍率<input type="number" data-k="pngScale" min="1" max="8" step="1"></label>
+      </div>
+    </div>
+  </details>
+</aside>
+
+<main>
+  <div class="card">
+    <div id="chartWrap"><div class="empty" id="empty">CSV を読み込むとここにグラフが表示されます</div></div>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="card stats" id="stats" hidden></div>
+</main>
+</div>
+
+<input id="cfgFile" type="file" accept=".json,application/json" hidden>
+
+<script>
+(() => {
+"use strict";
+const SVGNS = "http://www.w3.org/2000/svg";
+const PALETTE = ["#1f77b4","#d62728","#2ca02c","#ff7f0e","#9467bd","#8c564b","#e377c2","#17becf","#7f7f7f","#bcbd22"];
+const STORE_KEY = "lightActivityViz.settings.v2";
+
+const DEFAULTS = {
+  s1:180, s2:360, method:"simple", yMode:"corr",
+  showTitle:true, showLegend:true, showXTitle:true, showYTitle:true,
+  showXAxis:true, showYAxis:true, showXTicks:true, showYTicks:true,
+  showXTickLabels:true, showYTickLabels:true, showGridX:false, showGridY:false,
+  showFrame:false, showZero:false, showShade:true, showLightLines:false,
+  showLine:true, showMarkers:false, showLightBar:false,
+  xAxisPos:"bottom", yAxisPos:"left", xLabelSide:"auto", yLabelSide:"auto",
+  xMin:null, xMax:null, yMin:null, yMax:null, xTick:180, yTick:null, yDecimals:null,
+  tickDir:"out", tickLen:7, axisWidth:1.5, xMinor:false, yMinor:false,
+  title:"Title", xLabel:"Time (s)", yLabel:"ΔpH",
+  titleDx:0, titleDy:0, xLabelDx:0, xLabelDy:0, yLabelDx:0, yLabelDy:0, legendDx:0, legendDy:0,
+  legendPos:"tr", legendBox:"none", tickLabelPad:6,
+  lineWidth:3, markerSize:3, lightLineWidth:1.5,
+  lightLineColor:"#000000", bgOff:"#e5e7eb", bgOn:"#ffffff",
+  axisColor:"#000000", gridColor:"#d1d5db", lightBarColor:"#f5c518",
+  font:"Arial", fsTick:20, fsAxis:28, fsTitle:32, fsLegend:14,
+  width:800, height:500, lockAspect:false, mTop:100, mRight:100, mBottom:75, mLeft:100,
+  pngScale:3
+};
+
+let S = loadSettings();
+let series = [];   // {id,file,label,color,visible,width,rows:[{t,v,temp,ts}]}
+let nextId = 1;
+let aspect = S.width / S.height;
+
+const $ = (sel, root=document) => root.querySelector(sel);
+const $$ = (sel, root=document) => [...root.querySelectorAll(sel)];
+const statusEl = $("#status");
+function setStatus(msg){ statusEl.textContent = msg || ""; }
+
+function loadSettings(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(raw) return Object.assign({}, DEFAULTS, JSON.parse(raw));
+  }catch(e){}
+  return Object.assign({}, DEFAULTS);
+}
+let saveTimer = null;
+function saveSettings(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { try{ localStorage.setItem(STORE_KEY, JSON.stringify(S)); }catch(e){} }, 300);
+}
+
+/* ---------- 入力欄と設定の双方向バインド ---------- */
+function syncInputs(){
+  $$("[data-k]").forEach(el => {
+    const v = S[el.dataset.k];
+    if(el.type === "checkbox") el.checked = !!v;
+    else el.value = (v === null || v === undefined) ? "" : v;
+  });
+}
+$$("[data-k]").forEach(el => {
+  const ev = (el.type === "checkbox" || el.tagName === "SELECT" || el.type === "color") ? "change" : "input";
+  el.addEventListener(ev, () => {
+    const k = el.dataset.k;
+    let v;
+    if(el.type === "checkbox") v = el.checked;
+    else if(el.type === "number"){ v = el.value.trim() === "" ? null : Number(el.value); if(Number.isNaN(v)) return; }
+    else v = el.value;
+    S[k] = v;
+    if(k === "lockAspect" && v) aspect = (S.width||800)/(S.height||500);
+    if(S.lockAspect && (k === "width" || k === "height") && v){
+      if(k === "width"){ S.height = Math.round(v / aspect); $("[data-k=height]").value = S.height; }
+      else { S.width = Math.round(v * aspect); $("[data-k=width]").value = S.width; }
+    }
+    update();
+  });
+  if(el.type === "color") el.addEventListener("input", () => { S[el.dataset.k] = el.value; update(); });
+});
+
+/* ---------- CSV 読み込み ---------- */
+function decodeBuffer(buf){
+  const u8 = new Uint8Array(buf);
+  try { return new TextDecoder("utf-8", {fatal:true}).decode(u8).replace(/^\uFEFF/, ""); }
+  catch(e){ return new TextDecoder("shift_jis").decode(u8); }
+}
+function parseTimestamp(s){
+  const m = s.trim().match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?/);
+  if(!m) return null;
+  const ms = m[7] ? Number(("0." + m[7])) * 1000 : 0;
+  return new Date(+m[1], +m[2]-1, +m[3], +m[4], +m[5], +(m[6]||0), ms).getTime();
+}
+function parseCSV(text){
+  const lines = text.split(/\r\n|\n|\r/);
+  const rows = [];
+  let t0 = null, numericTime = false;
+  for(const line of lines){
+    if(!line.trim()) continue;
+    const cells = line.split(",").map(c => c.trim());
+    if(cells.length < 2) continue;
+    let ts = parseTimestamp(cells[0]);
+    let t;
+    const v = parseFloat(cells[1]);
+    if(!Number.isFinite(v)) continue;
+    if(ts !== null){
+      if(t0 === null) t0 = ts;
+      t = (ts - t0) / 1000;
+    } else if(/^-?\d+(\.\d+)?$/.test(cells[0])){
+      numericTime = true; t = Number(cells[0]); ts = null;
+    } else continue;
+    // 温度は最後の数値セル（3列目以降）
+    let temp = null;
+    for(let i = cells.length-1; i >= 2; i--){ const x = parseFloat(cells[i]); if(Number.isFinite(x)){ temp = x; break; } }
+    rows.push({t, v, temp, ts});
+  }
+  if(numericTime && rows.length){ const tt0 = rows[0].t; rows.forEach(r => r.t -= tt0); }
+  return rows;
+}
+function readMeta(text){
+  const meta = {};
+  text.split(/\r\n|\n|\r/).slice(0, 8).forEach(l => {
+    const c = l.split(",").map(s => s.trim());
+    if(c.length >= 2 && c[0] && !parseTimestamp(c[0])) meta[c[0]] = c[1];
+  });
+  return meta;
+}
+async function addFiles(fileList){
+  const files = [...fileList].filter(f => /\.(csv|txt)$/i.test(f.name) || f.type.includes("csv") || f.type === "");
+  let added = 0, failed = [];
+  for(const f of files){
+    try{
+      const text = decodeBuffer(await f.arrayBuffer());
+      const rows = parseCSV(text);
+      if(rows.length < 3){ failed.push(f.name); continue; }
+      const id = nextId++;
+      const base = f.name.replace(/\.[^.]+$/, "");
+      series.push({ id, file:f.name, label:base, color:PALETTE[(series.length) % PALETTE.length],
+                    visible:true, rows, meta:readMeta(text) });
+      added++;
+    }catch(e){ console.error(e); failed.push(f.name); }
+  }
+  renderSeriesList();
+  update();
+  let msg = added ? `${added} 件のファイルを読み込みました。` : "";
+  if(failed.length) msg += ` 読み込めなかったファイル: ${failed.join(", ")}`;
+  setStatus(msg);
+}
+const drop = $("#drop"), fileInput = $("#file");
+drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", e => { addFiles(e.target.files); fileInput.value = ""; });
+["dragenter","dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+// ページ全体へのドロップも受け付ける
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => { if(!drop.contains(e.target)){ e.preventDefault(); if(e.dataTransfer.files.length) addFiles(e.dataTransfer.files); } });
+
+function renderSeriesList(){
+  const box = $("#seriesList");
+  box.innerHTML = "";
+  if(!series.length) return;
+  const head = document.createElement("div");
+  head.className = "sep"; head.textContent = "系列（チェックで表示/非表示、名前は凡例に反映）";
+  box.appendChild(head);
+  series.forEach((s, i) => {
+    const row = document.createElement("div");
+    row.className = "series";
+    row.innerHTML = `
+      <input type="checkbox" title="表示/非表示" ${s.visible ? "checked" : ""}>
+      <input type="color" value="${s.color}" title="線の色">
+      <input type="text" value="" title="凡例名">
+      <button class="iconbtn" title="上へ" ${i===0?"disabled":""}>↑</button>
+      <button class="iconbtn" title="下へ" ${i===series.length-1?"disabled":""}>↓</button>
+      <button class="iconbtn" title="削除">✕</button>
+      <span></span><span></span>
+      <div class="fname"></div>`;
+    const [cb, col, txt] = row.querySelectorAll("input");
+    const [up, down, del] = row.querySelectorAll("button");
+    txt.value = s.label;
+    row.querySelector(".fname").textContent = `${s.file}（${s.rows.length} 点, ${fmtNum(s.rows[s.rows.length-1].t,0)} s）`;
+    cb.addEventListener("change", () => { s.visible = cb.checked; update(); });
+    col.addEventListener("input", () => { s.color = col.value; update(); });
+    txt.addEventListener("input", () => { s.label = txt.value; update(); });
+    up.addEventListener("click", () => { [series[i-1], series[i]] = [series[i], series[i-1]]; renderSeriesList(); update(); });
+    down.addEventListener("click", () => { [series[i+1], series[i]] = [series[i], series[i+1]]; renderSeriesList(); update(); });
+    del.addEventListener("click", () => { series.splice(i, 1); renderSeriesList(); update(); });
+    box.appendChild(row);
+  });
+  const actions = document.createElement("div");
+  actions.className = "row";
+  actions.innerHTML = `<button class="iconbtn">すべて表示</button><button class="iconbtn">すべて非表示</button><button class="iconbtn">すべて削除</button>`;
+  const [a, b, c] = actions.querySelectorAll("button");
+  a.onclick = () => { series.forEach(s => s.visible = true); renderSeriesList(); update(); };
+  b.onclick = () => { series.forEach(s => s.visible = false); renderSeriesList(); update(); };
+  c.onclick = () => { series = []; renderSeriesList(); update(); setStatus(""); };
+  box.appendChild(actions);
+}
+
+/* ---------- 補正 ---------- */
+function interpAt(rows, t, key){
+  if(t <= rows[0].t) return rows[0][key];
+  for(let i = 1; i < rows.length; i++){
+    if(rows[i].t >= t){
+      const a = rows[i-1], b = rows[i];
+      if(b.t === a.t) return b[key];
+      return a[key] + (b[key] - a[key]) * (t - a.t) / (b.t - a.t);
+    }
+  }
+  return rows[rows.length-1][key];
+}
+function computeSeries(s){
+  const rows = s.rows;
+  const v0 = rows[0].v;
+  const out = rows.map(r => ({ t:r.t, raw:r.v, dph:r.v - v0, temp:r.temp, ts:r.ts }));
+  const s1 = S.s1;
+  let slope = 0, note = "";
+  if(S.method === "simple"){
+    if(s1 > 0){ slope = interpAt(out, s1, "dph") / s1; }
+    else note = "s1 が 0 以下のため補正なし";
+  } else if(S.method === "lsq"){
+    const pts = out.filter(p => p.t >= 0 && p.t <= s1);
+    if(pts.length >= 2){
+      const n = pts.length;
+      const mt = pts.reduce((a,p)=>a+p.t,0)/n, my = pts.reduce((a,p)=>a+p.dph,0)/n;
+      let sxy = 0, sxx = 0;
+      pts.forEach(p => { sxy += (p.t-mt)*(p.dph-my); sxx += (p.t-mt)**2; });
+      slope = sxx > 0 ? sxy / sxx : 0;
+    } else note = "回帰に必要な点が不足";
+  }
+  out.forEach(p => p.corr = p.dph - slope * p.t);
+  // 照射中の変化量（補正後）
+  const atS1 = interpAt(out, S.s1, "corr"), atS2 = interpAt(out, S.s2, "corr");
+  const inLight = out.filter(p => p.t >= S.s1 && p.t <= S.s2);
+  const minLight = inLight.length ? Math.min(...inLight.map(p => p.corr)) : NaN;
+  return { out, slope, note, delta: atS2 - atS1, minLight };
+}
+function yKey(){ return S.yMode === "raw" ? "raw" : S.yMode === "dph" ? "dph" : "corr"; }
+
+/* ---------- 目盛計算 ---------- */
+function niceStep(range, target){
+  if(!(range > 0)) return 1;
+  const raw = range / Math.max(1, target);
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+function ticksFor(min, max, step){
+  const t = [];
+  if(!(step > 0) || !Number.isFinite(min) || !Number.isFinite(max)) return t;
+  const start = Math.ceil((min - 1e-9*Math.abs(step)) / step) * step;
+  for(let v = start, i = 0; v <= max + 1e-9*Math.abs(step) && i < 1000; v = start + (++i)*step) t.push(Math.abs(v) < step*1e-9 ? 0 : v);
+  return t;
+}
+function decimalsFor(step){
+  if(!(step > 0)) return 0;
+  let d = 0; while(d < 8 && Math.abs(Math.round(step * 10**d) - step * 10**d) > 1e-6) d++;
+  return d;
+}
+function fmtNum(v, d){ return Number(v).toFixed(d).replace(/^-(0\.?0*)$/, "$1"); }
+function fontFamily(){
+  switch(S.font){
+    case "system": return "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+    case "Noto Sans JP": return "'Noto Sans JP', sans-serif";
+    case "Times New Roman": return "'Times New Roman', Times, serif";
+    case "Courier New": return "'Courier New', Courier, monospace";
+    default: return `${S.font}, sans-serif`;
+  }
+}
+
+/* ---------- 描画 ---------- */
+let svg = null;
+let geom = null; // 現在の座標変換（ドラッグ用）
+
+function el(tag, attrs, parent){
+  const e = document.createElementNS(SVGNS, tag);
+  for(const k in attrs){ if(attrs[k] !== null && attrs[k] !== undefined) e.setAttribute(k, attrs[k]); }
+  if(parent) parent.appendChild(e);
+  return e;
+}
+function txt(parent, x, y, s, attrs){
+  const t = el("text", Object.assign({x, y}, attrs), parent);
+  t.textContent = s;
+  return t;
+}
+
+function render(){
+  const wrap = $("#chartWrap");
+  const vis = series.filter(s => s.visible);
+  const hasData = series.length > 0;
+  $("#empty").hidden = hasData;
+  ["#btnSvg","#btnPng","#btnCsv"].forEach(id => $(id).disabled = !hasData);
+  if(!hasData){ if(svg){ svg.remove(); svg = null; } $("#stats").hidden = true; return; }
+
+  const comp = series.map(s => ({ s, c: computeSeries(s) }));
+  const visComp = comp.filter(x => x.s.visible);
+  const key = yKey();
+
+  const W = Math.max(100, S.width||800), H = Math.max(100, S.height||500);
+  const m = { t:S.mTop??0, r:S.mRight??0, b:S.mBottom??0, l:S.mLeft??0 };
+  const pw = Math.max(10, W - m.l - m.r), ph = Math.max(10, H - m.t - m.b);
+
+  // データ範囲
+  let dxMin = Infinity, dxMax = -Infinity, dyMin = Infinity, dyMax = -Infinity;
+  (visComp.length ? visComp : comp).forEach(({c}) => c.out.forEach(p => {
+    dxMin = Math.min(dxMin, p.t); dxMax = Math.max(dxMax, p.t);
+    dyMin = Math.min(dyMin, p[key]); dyMax = Math.max(dyMax, p[key]);
+  }));
+  const xMin = S.xMin ?? 0, xMax = S.xMax ?? dxMax;
+  let yMin = S.yMin, yMax = S.yMax;
+  const yStepAuto = niceStep((dyMax - dyMin) || 0.01, 5);
+  if(yMin === null) yMin = Math.floor(dyMin / yStepAuto) * yStepAuto;
+  if(yMax === null) yMax = Math.ceil(dyMax / yStepAuto) * yStepAuto;
+  if(yMax <= yMin) yMax = yMin + (yStepAuto || 1);
+  const xr = (xMax > xMin) ? [xMin, xMax] : [xMin, xMin + 1];
+
+  const X = v => m.l + (v - xr[0]) / (xr[1] - xr[0]) * pw;
+  const Y = v => m.t + ph - (v - yMin) / (yMax - yMin) * ph;
+  geom = { X, Y, xr, m, pw, ph, W, H, invX: px => xr[0] + (px - m.l) / pw * (xr[1] - xr[0]) };
+
+  const xStep = (S.xTick > 0) ? S.xTick : niceStep(xr[1]-xr[0], 6);
+  const yStep = (S.yTick > 0) ? S.yTick : niceStep(yMax - yMin, 5);
+  const xt = ticksFor(xr[0], xr[1], xStep), yt = ticksFor(yMin, yMax, yStep);
+  const yDec = (S.yDecimals !== null && S.yDecimals >= 0) ? S.yDecimals : decimalsFor(yStep);
+  const xDec = decimalsFor(xStep);
+
+  // 新しいSVG
+  if(!svg){ svg = document.createElementNS(SVGNS, "svg"); svg.id = "chart"; wrap.appendChild(svg); attachDrag(); }
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  svg.setAttribute("xmlns", SVGNS);
+  svg.setAttribute("width", W); svg.setAttribute("height", H);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("font-family", fontFamily());
+  const C = S.axisColor;
+
+  el("rect", {x:0, y:0, width:W, height:H, fill:"#ffffff"}, svg);
+  const defs = el("defs", {}, svg);
+  const clip = el("clipPath", {id:"plotClip"}, defs);
+  el("rect", {x:m.l, y:m.t, width:pw, height:ph}, clip);
+
+  // 背景（照射区間）
+  const gBg = el("g", {id:"background"}, svg);
+  if(S.showShade){
+    el("rect", {x:m.l, y:m.t, width:pw, height:ph, fill:S.bgOff}, gBg);
+    const a = Math.max(xr[0], Math.min(S.s1, S.s2)), b = Math.min(xr[1], Math.max(S.s1, S.s2));
+    if(b > a) el("rect", {x:X(a), y:m.t, width:X(b)-X(a), height:ph, fill:S.bgOn}, gBg);
+  }
+
+  // グリッド
+  const gGrid = el("g", {id:"grid", stroke:S.gridColor, "stroke-width":1}, svg);
+  if(S.showGridX) xt.forEach(v => el("line", {x1:X(v), x2:X(v), y1:m.t, y2:m.t+ph}, gGrid));
+  if(S.showGridY) yt.forEach(v => el("line", {x1:m.l, x2:m.l+pw, y1:Y(v), y2:Y(v)}, gGrid));
+  if(S.showZero && 0 >= yMin && 0 <= yMax)
+    el("line", {x1:m.l, x2:m.l+pw, y1:Y(0), y2:Y(0), stroke:C, "stroke-width":1, "stroke-dasharray":"2 3", opacity:0.7}, svg);
+
+  // データ
+  const gData = el("g", {id:"data", "clip-path":"url(#plotClip)"}, svg);
+  visComp.forEach(({s, c}) => {
+    const g = el("g", {id:`series-${s.id}`}, gData);
+    if(S.showLine && S.lineWidth > 0){
+      const d = c.out.map((p, i) => `${i ? "L" : "M"}${X(p.t).toFixed(2)},${Y(p[key]).toFixed(2)}`).join("");
+      el("path", {d, fill:"none", stroke:s.color, "stroke-width":S.lineWidth, "stroke-linejoin":"round", "stroke-linecap":"round"}, g);
+    }
+    if(S.showMarkers && S.markerSize > 0){
+      c.out.forEach(p => el("circle", {cx:X(p.t).toFixed(2), cy:Y(p[key]).toFixed(2), r:S.markerSize, fill:s.color}, g));
+    }
+  });
+
+  // 照射開始・終了線（ドラッグ可）
+  const gLight = el("g", {id:"light-lines"}, svg);
+  [["s1", S.s1], ["s2", S.s2]].forEach(([k, v]) => {
+    if(v < xr[0] || v > xr[1]) return;
+    const g = el("g", {"data-drag":k}, gLight);
+    if(S.showLightLines)
+      el("line", {x1:X(v), x2:X(v), y1:m.t, y2:m.t+ph, stroke:S.lightLineColor, "stroke-width":S.lightLineWidth, "stroke-dasharray":"6 5"}, g);
+    el("rect", {class:"ui-only", x:X(v)-6, y:m.t, width:12, height:ph, fill:"transparent"}, g);
+  });
+  if(S.showLightBar){
+    const a = Math.max(xr[0], Math.min(S.s1, S.s2)), b = Math.min(xr[1], Math.max(S.s1, S.s2));
+    if(b > a) el("rect", {id:"light-bar", x:X(a), y:m.t - 14, width:X(b)-X(a), height:10, fill:S.lightBarColor}, svg);
+  }
+
+  // 枠
+  if(S.showFrame) el("rect", {x:m.l, y:m.t, width:pw, height:ph, fill:"none", stroke:C, "stroke-width":S.axisWidth}, svg);
+
+  // 軸の位置
+  const xAxisY = S.xAxisPos === "top" ? m.t : S.xAxisPos === "zero" ? Y(Math.min(Math.max(0, yMin), yMax)) : m.t + ph;
+  const yAxisX = S.yAxisPos === "right" ? m.l + pw : S.yAxisPos === "zero" ? X(Math.min(Math.max(0, xr[0]), xr[1])) : m.l;
+  const xLabY = S.xLabelSide === "bottom" ? m.t + ph : xAxisY;
+  const yLabX = S.yLabelSide === "left" ? m.l : yAxisX;
+  const xLabelsBelow = !(S.xAxisPos === "top" && S.xLabelSide === "auto");
+  const yLabelsLeft  = !(S.yAxisPos === "right" && S.yLabelSide === "auto");
+  const TL = S.tickLen ?? 0;
+  const tickSpan = (outwardSign) => {
+    // outwardSign: +1 = 外向きが +方向
+    if(S.tickDir === "in") return [0, -outwardSign*TL];
+    if(S.tickDir === "cross") return [-outwardSign*TL, outwardSign*TL];
+    return [0, outwardSign*TL];
+  };
+  const outPad = (S.tickDir === "in" ? 0 : TL) + (S.tickLabelPad ?? 6);
+
+  // X軸
+  const gX = el("g", {id:"x-axis", stroke:C, "stroke-width":S.axisWidth, fill:C}, svg);
+  if(S.showXAxis) el("line", {x1:m.l, x2:m.l+pw, y1:xAxisY, y2:xAxisY}, gX);
+  const xOut = (S.xAxisPos === "top") ? -1 : 1;
+  if(S.showXTicks){
+    const [a, b] = tickSpan(xOut);
+    xt.forEach(v => el("line", {x1:X(v), x2:X(v), y1:xAxisY + a, y2:xAxisY + b}, gX));
+    if(S.xMinor){
+      const [ma, mb] = tickSpan(xOut).map(z => z/2);
+      ticksFor(xr[0], xr[1], xStep/2).filter(v => !xt.some(w => Math.abs(w-v) < xStep*1e-6))
+        .forEach(v => el("line", {x1:X(v), x2:X(v), y1:xAxisY + ma, y2:xAxisY + mb}, gX));
+    }
+  }
+  if(S.showXTickLabels){
+    const g = el("g", {id:"x-tick-labels", stroke:"none", fill:C, "font-size":S.fsTick, "text-anchor":"middle"}, svg);
+    const pad = (xLabY === xAxisY) ? outPad : (S.tickLabelPad ?? 6);
+    xt.forEach(v => {
+      const y = xLabelsBelow ? xLabY + pad : xLabY - pad;
+      txt(g, X(v), y, fmtNum(v, xDec), {"dominant-baseline": xLabelsBelow ? "hanging" : "auto"});
+    });
+  }
+
+  // Y軸
+  const gY = el("g", {id:"y-axis", stroke:C, "stroke-width":S.axisWidth, fill:C}, svg);
+  if(S.showYAxis) el("line", {x1:yAxisX, x2:yAxisX, y1:m.t, y2:m.t+ph}, gY);
+  const yOut = (S.yAxisPos === "right") ? 1 : -1;
+  if(S.showYTicks){
+    const [a, b] = tickSpan(yOut);
+    yt.forEach(v => el("line", {x1:yAxisX + a, x2:yAxisX + b, y1:Y(v), y2:Y(v)}, gY));
+    if(S.yMinor){
+      const [ma, mb] = tickSpan(yOut).map(z => z/2);
+      ticksFor(yMin, yMax, yStep/2).filter(v => !yt.some(w => Math.abs(w-v) < yStep*1e-6))
+        .forEach(v => el("line", {x1:yAxisX + ma, x2:yAxisX + mb, y1:Y(v), y2:Y(v)}, gY));
+    }
+  }
+  let yLabelExtent = 0;
+  if(S.showYTickLabels){
+    const g = el("g", {id:"y-tick-labels", stroke:"none", fill:C, "font-size":S.fsTick, "text-anchor": yLabelsLeft ? "end" : "start"}, svg);
+    const pad = (yLabX === yAxisX) ? outPad : (S.tickLabelPad ?? 6);
+    yt.forEach(v => {
+      const x = yLabelsLeft ? yLabX - pad : yLabX + pad;
+      txt(g, x, Y(v), fmtNum(v, yDec), {"dominant-baseline":"central"});
+      yLabelExtent = Math.max(yLabelExtent, fmtNum(v, yDec).length * S.fsTick * 0.56 + pad);
+    });
+  }
+
+  // 軸タイトル
+  if(S.showXTitle && S.xLabel){
+    const baseY = xLabelsBelow ? (xLabY + outPad + S.fsTick + 10) : (xLabY - outPad - S.fsTick - 10);
+    txt(svg, m.l + pw/2 + (S.xLabelDx||0), baseY + (S.xLabelDy||0), S.xLabel,
+        {id:"x-title", "data-drag":"xLabel", "font-size":S.fsAxis, fill:C, "text-anchor":"middle",
+         "dominant-baseline": xLabelsBelow ? "hanging" : "auto"});
+  }
+  if(S.showYTitle && S.yLabel){
+    const ext = Math.max(yLabelExtent, outPad) + 10;
+    const bx = yLabelsLeft ? yLabX - ext : yLabX + ext;
+    const cx = bx + (S.yLabelDx||0), cy = m.t + ph/2 + (S.yLabelDy||0);
+    txt(svg, cx, cy, S.yLabel,
+        {id:"y-title", "data-drag":"yLabel", "font-size":S.fsAxis, fill:C, "text-anchor":"middle",
+         "dominant-baseline": yLabelsLeft ? "auto" : "hanging", transform:`rotate(-90 ${cx} ${cy})`});
+  }
+  // タイトル
+  if(S.showTitle && S.title){
+    txt(svg, m.l + pw/2 + (S.titleDx||0), Math.max(S.fsTitle, m.t/2 + S.fsTitle/3) + (S.titleDy||0) - (S.showLightBar ? 6 : 0), S.title,
+        {id:"title", "data-drag":"title", "font-size":S.fsTitle, "font-weight":"bold", fill:C, "text-anchor":"middle"});
+  }
+
+  // 凡例
+  if(S.showLegend && visComp.length){
+    const fs = S.fsLegend, lh = fs * 1.5, sw = 28, gap = 8, padB = S.legendBox === "box" ? 8 : 0;
+    const maxLen = Math.max(...visComp.map(({s}) => [...(s.label||"")].reduce((a,ch)=>a + (ch.charCodeAt(0) > 255 ? 1 : 0.58), 0)));
+    const lw = sw + gap + maxLen * fs + padB*2, lhTot = visComp.length * lh + padB*2;
+    let lx, ly; const inset = 12;
+    switch(S.legendPos){
+      case "tl": lx = m.l + inset; ly = m.t + inset; break;
+      case "br": lx = m.l + pw - lw - inset; ly = m.t + ph - lhTot - inset; break;
+      case "bl": lx = m.l + inset; ly = m.t + ph - lhTot - inset; break;
+      case "outside": lx = m.l + pw + 16; ly = m.t; break;
+      default: lx = m.l + pw - lw - inset; ly = m.t + inset;
+    }
+    lx += S.legendDx||0; ly += S.legendDy||0;
+    const g = el("g", {id:"legend", "data-drag":"legend", transform:`translate(${lx.toFixed(1)},${ly.toFixed(1)})`, "font-size":fs, fill:C}, svg);
+    el("rect", {x:0, y:0, width:lw, height:lhTot, fill: S.legendBox === "box" ? "#ffffff" : "transparent",
+                stroke: S.legendBox === "box" ? C : "none", "stroke-width":1, class: S.legendBox === "box" ? null : "ui-only"}, g);
+    visComp.forEach(({s}, i) => {
+      const cy = padB + lh*i + lh/2;
+      if(S.showLine) el("line", {x1:padB, x2:padB+sw, y1:cy, y2:cy, stroke:s.color, "stroke-width":Math.max(1.5, Math.min(S.lineWidth, 5))}, g);
+      if(S.showMarkers || !S.showLine) el("circle", {cx:padB+sw/2, cy, r:Math.max(2.5, S.markerSize), fill:s.color}, g);
+      txt(g, padB+sw+gap, cy, s.label, {"dominant-baseline":"central"});
+    });
+  }
+
+  renderStats(comp);
+}
+
+function renderStats(comp){
+  const st = $("#stats");
+  const methodName = {simple:"簡易", lsq:"最小二乗", none:"補正なし"}[S.method];
+  let h = `<b>補正の情報</b>（${methodName}、s1 = ${S.s1} s、s2 = ${S.s2} s）<table><tr><th>系列</th><th>補正傾き (ΔpH/s)</th><th>ΔpH 補正後 (s2) − (s1)</th><th>照射中の最小値（補正後）</th><th>pH(t=0)</th></tr>`;
+  comp.forEach(({s, c}) => {
+    h += `<tr><td><span style="color:${s.color}">■</span> ${escapeHtml(s.label)}${s.visible ? "" : "（非表示）"}</td>
+      <td>${c.slope.toExponential(3)}</td><td>${fmtNum(c.delta,4)}</td><td>${Number.isFinite(c.minLight) ? fmtNum(c.minLight,4) : "–"}</td><td>${fmtNum(c.out[0].raw,3)}</td></tr>`;
+  });
+  h += "</table>";
+  st.innerHTML = h; st.hidden = false;
+}
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+let raf = 0;
+function update(){ saveSettings(); cancelAnimationFrame(raf); raf = requestAnimationFrame(render); }
+
+/* ---------- グラフ上のドラッグ ---------- */
+function attachDrag(){
+  let drag = null;
+  const toSvg = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+  svg.addEventListener("pointerdown", e => {
+    const t = e.target.closest("[data-drag]");
+    if(!t) return;
+    e.preventDefault();
+    const k = t.getAttribute("data-drag");
+    const p = toSvg(e);
+    drag = { k, x0:p.x, y0:p.y, dx0:S[k+"Dx"]||0, dy0:S[k+"Dy"]||0 };
+    svg.setPointerCapture(e.pointerId);
+    svg.classList.add("dragging");
+  });
+  svg.addEventListener("pointermove", e => {
+    if(!drag) return;
+    const p = toSvg(e);
+    if(drag.k === "s1" || drag.k === "s2"){
+      const v = Math.round(Math.min(geom.xr[1], Math.max(geom.xr[0], geom.invX(p.x))));
+      if(S[drag.k] !== v){ S[drag.k] = v; $(`[data-k=${drag.k}]`).value = v; update(); }
+    } else {
+      S[drag.k+"Dx"] = Math.round(drag.dx0 + p.x - drag.x0);
+      S[drag.k+"Dy"] = Math.round(drag.dy0 + p.y - drag.y0);
+      $(`[data-k=${drag.k}Dx]`).value = S[drag.k+"Dx"];
+      $(`[data-k=${drag.k}Dy]`).value = S[drag.k+"Dy"];
+      update();
+    }
+  });
+  const end = e => { if(!drag) return; drag = null; svg.classList.remove("dragging"); try{ svg.releasePointerCapture(e.pointerId); }catch(_){} };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+  svg.addEventListener("dblclick", e => {
+    const t = e.target.closest("[data-drag]"); if(!t) return;
+    const k = t.getAttribute("data-drag"); if(k === "s1" || k === "s2") return;
+    S[k+"Dx"] = 0; S[k+"Dy"] = 0; syncInputs(); update();
+  });
+}
+
+/* ---------- 出力 ---------- */
+function baseName(){
+  if(series.length === 1) return series[0].label || "chart";
+  return (S.title && S.title !== "Title") ? S.title.replace(/[\\/:*?"<>|]/g, "_") : "chart";
+}
+function cleanSvgString(){
+  render(); // 最新状態で
+  const clone = svg.cloneNode(true);
+  clone.removeAttribute("id"); clone.removeAttribute("class");
+  clone.querySelectorAll(".ui-only").forEach(n => n.remove());
+  clone.querySelectorAll("[data-drag]").forEach(n => n.removeAttribute("data-drag"));
+  clone.querySelectorAll("g").forEach(g => { if(!g.childNodes.length) g.remove(); });
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+}
+function download(blob, name){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$("#btnSvg").onclick = () => download(new Blob([cleanSvgString()], {type:"image/svg+xml"}), baseName() + ".svg");
+$("#btnPng").onclick = () => {
+  const s = cleanSvgString();
+  const img = new Image();
+  const scale = Math.max(1, Math.min(8, S.pngScale || 3));
+  img.onload = () => {
+    const cv = document.createElement("canvas");
+    cv.width = S.width * scale; cv.height = S.height * scale;
+    const ctx = cv.getContext("2d");
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    cv.toBlob(b => download(b, baseName() + ".png"), "image/png");
+  };
+  img.onerror = () => setStatus("PNG の生成に失敗しました。SVG 出力をお試しください。");
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+};
+$("#btnCsv").onclick = () => {
+  const lines = [];
+  lines.push(`# method=${S.method}, s1=${S.s1}, s2=${S.s2}`);
+  lines.push("series,file,time_s,timestamp,pH,dpH_raw,dpH_corrected,temperature,slope");
+  series.forEach(s => {
+    const c = computeSeries(s);
+    c.out.forEach(p => {
+      const ts = p.ts ? new Date(p.ts) : null;
+      const tss = ts ? `${ts.getFullYear()}/${String(ts.getMonth()+1).padStart(2,"0")}/${String(ts.getDate()).padStart(2,"0")} ${String(ts.getHours()).padStart(2,"0")}:${String(ts.getMinutes()).padStart(2,"0")}:${String(ts.getSeconds()).padStart(2,"0")}` : "";
+      lines.push([csvCell(s.label), csvCell(s.file), p.t, tss, p.raw, p.dph.toFixed(6), p.corr.toFixed(6), p.temp ?? "", c.slope.toExponential(6)].join(","));
+    });
+  });
+  // Excel で文字化けしないよう BOM 付き UTF-8
+  download(new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"], {type:"text/csv"}), baseName() + "_corrected.csv");
+};
+function csvCell(s){ s = String(s ?? ""); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s; }
+
+$("#btnSaveCfg").onclick = () => download(new Blob([JSON.stringify(S, null, 2)], {type:"application/json"}), "light_viz_settings.json");
+$("#btnLoadCfg").onclick = () => $("#cfgFile").click();
+$("#cfgFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; if(!f) return;
+  try{ S = Object.assign({}, DEFAULTS, JSON.parse(await f.text())); syncInputs(); update(); setStatus("設定を読み込みました。"); }
+  catch(err){ setStatus("設定ファイルを読み込めませんでした。"); }
+  e.target.value = "";
+});
+$("#btnReset").onclick = () => { S = Object.assign({}, DEFAULTS); aspect = S.width/S.height; syncInputs(); update(); setStatus("設定を初期値に戻しました（データはそのままです）。"); };
+$("#btnResetPos").onclick = () => { ["title","xLabel","yLabel","legend"].forEach(k => { S[k+"Dx"] = 0; S[k+"Dy"] = 0; }); syncInputs(); update(); };
+
+syncInputs();
+render();
+})();
+</script>
+</body>
+</html>
